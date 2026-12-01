@@ -1,0 +1,108 @@
+name: whatships
+description: >-
+  What ships with this promotion: the pull requests, database migrations, infrastructure changes
+  and new settings between staging and production, as a comment on the pull request.
+author: Alex Geblea
+branding:
+  icon: package
+  color: blue
+
+inputs:
+  base:
+    description: What production runs (a branch, tag or commit). Default, the base of the pull request.
+    required: false
+  head:
+    description: What is being promoted. Default, the head of the pull request.
+    required: false
+  comment:
+    description: Write the report as a comment on the pull request, updated in place on every run.
+    default: "true"
+  last:
+    description: Report the most recent promotion already merged into the base. For workflows that run on push.
+    default: "false"
+  plan:
+    description: >-
+      Terraform plans as JSON (terraform show -json), one path per line. Write DIR=path to say which
+      directory a plan was made in, when two stacks declare the same resources.
+    required: false
+  fail-on:
+    description: Fail the job when the report has something at this level or worse (attention, check or never).
+    default: never
+  title:
+    description: The heading of the report.
+    required: false
+  config:
+    description: A configuration file. Default, .whatships.toml or [tool.whatships] in pyproject.toml.
+    required: false
+  token:
+    description: Used to read pull request titles and to write the comment. Needs pull-requests write for the comment.
+    default: ${{ github.token }}
+  working-directory:
+    description: The repository, when it is not checked out at the workspace root.
+    default: .
+
+outputs:
+  level:
+    description: The most serious level in the report (attention, check or info).
+    value: ${{ steps.report.outputs.level }}
+  pull-requests:
+    description: How many pull requests ship.
+    value: ${{ steps.report.outputs.pull-requests }}
+  direct-commits:
+    description: How many commits ship without a pull request.
+    value: ${{ steps.report.outputs.direct-commits }}
+  migrations:
+    description: How many database migrations ship.
+    value: ${{ steps.report.outputs.migrations }}
+  infrastructure-changes:
+    description: How many infrastructure changes ship.
+    value: ${{ steps.report.outputs.infrastructure-changes }}
+  settings:
+    description: How many settings are new or gone.
+    value: ${{ steps.report.outputs.settings }}
+  attention:
+    description: How many points need a look before promoting.
+    value: ${{ steps.report.outputs.attention }}
+
+runs:
+  using: composite
+  steps:
+    - id: report
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      # Inputs arrive as environment variables and are passed as arguments, never pasted into the
+      # script: a branch name is not code.
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+        WS_BASE: ${{ inputs.base }}
+        WS_HEAD: ${{ inputs.head }}
+        WS_COMMENT: ${{ inputs.comment }}
+        WS_LAST: ${{ inputs.last }}
+        WS_PLAN: ${{ inputs.plan }}
+        WS_FAIL_ON: ${{ inputs.fail-on }}
+        WS_TITLE: ${{ inputs.title }}
+        WS_CONFIG: ${{ inputs.config }}
+        WS_EVENT: ${{ github.event_name }}
+      run: |
+        python=$(command -v python3 || command -v python) || { echo "::error::whatships needs Python 3.11 or newer on the runner: add actions/setup-python before this step"; exit 2; }
+        "$python" -c 'import sys; sys.exit(sys.version_info < (3, 11))' || { echo "::error::whatships needs Python 3.11 or newer and the runner has $("$python" -V 2>&1): add actions/setup-python before this step"; exit 2; }
+        # whatships has no dependencies, so it runs from the action's own files: nothing to install.
+        # -P keeps the repository out of the import path: a tomllib.py in it is a file, not a module.
+        export PYTHONPATH="$GITHUB_ACTION_PATH/src${PYTHONPATH:+:$PYTHONPATH}"
+        if [ "$RUNNER_OS" = "Windows" ]; then export PYTHONPATH="$(cygpath -w "$GITHUB_ACTION_PATH/src")"; fi
+        args=()
+        [ -n "$WS_BASE" ] && args+=(--base "$WS_BASE")
+        [ -n "$WS_HEAD" ] && args+=(--head "$WS_HEAD")
+        [ "$WS_LAST" = "true" ] && args+=(--last)
+        [ -n "$WS_TITLE" ] && args+=(--title "$WS_TITLE")
+        [ -n "$WS_CONFIG" ] && args+=(--config "$WS_CONFIG")
+        [ -n "$WS_FAIL_ON" ] && args+=(--fail-on "$WS_FAIL_ON")
+        while IFS= read -r plan; do
+          [ -n "$plan" ] && args+=(--plan "$plan")
+        done <<< "$WS_PLAN"
+        case "$WS_EVENT" in pull_request|pull_request_target) on_pull_request=true ;; *) on_pull_request=false ;; esac
+        if [ "$WS_COMMENT" = "true" ] && [ "$on_pull_request" = "true" ]; then
+          "$python" -P -m whatships comment --allow-failure "${args[@]}"
+        else
+          "$python" -P -m whatships report --format text "${args[@]}"
+        fi

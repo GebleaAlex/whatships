@@ -1,0 +1,40 @@
+name: Something is wrong
+description: A change that was missed, a false alarm, a wrong description, an error.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What did the report say, and what should it have said?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: The smallest thing that shows it
+      description: >
+        A migration, a Terraform block or a sequence of git commands. Remove anything private first:
+        names can be changed, the shape is what matters.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: The output of `whatships --version` and `git --version`, and the operating system.
+    validations:
+      required: true
+  - type: dropdown
+    id: section
+    attributes:
+      label: Which part
+      options:
+        - Pull requests
+        - Database migrations
+        - Infrastructure (Terraform)
+        - Settings
+        - The comment or the action
+        - Something else
+    validations:
+      required: true

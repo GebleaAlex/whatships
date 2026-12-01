@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Python ${{ matrix.python }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.11", "3.13", "3.15"]
+        include:
+          - { os: ubuntu-latest, python: "3.12" }
+          - { os: ubuntu-latest, python: "3.14" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+          allow-prereleases: true
+      - run: python -m pip install -e ".[dev]"
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: mypy
+      - run: pytest
+
+  action:
+    name: The action, on its own repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: A repository with a promotion in it
+        run: python examples/demo.py --keep "$RUNNER_TEMP/shop" > /dev/null
+      - id: report
+        uses: ./
+        with:
+          working-directory: ${{ runner.temp }}/shop
+          base: main
+          head: stage
+          comment: "false"
+      - name: The outputs say what the demo holds
+        env:
+          LEVEL: ${{ steps.report.outputs.level }}
+          PULL_REQUESTS: ${{ steps.report.outputs.pull-requests }}
+          MIGRATIONS: ${{ steps.report.outputs.migrations }}
+        run: |
+          test "$LEVEL" = "attention"
+          test "$PULL_REQUESTS" = "3"
+          test "$MIGRATIONS" = "2"
+
+  package:
+    name: The package installs and runs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: python -m pip install build twine && python -m build && twine check dist/*
+      - name: From the wheel, in a clean environment
+        run: |
+          python -m venv /tmp/clean
+          /tmp/clean/bin/pip install dist/*.whl
+          /tmp/clean/bin/whatships --version
+          python examples/demo.py --keep /tmp/shop > /dev/null
+          /tmp/clean/bin/whatships -C /tmp/shop --base main --head stage --format json | python -c "import json, sys; assert json.load(sys.stdin)['counts']['pull_requests'] == 3"

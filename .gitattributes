@@ -1,0 +1,3 @@
+# One line ending everywhere: the tests compare text, and the example report is checked byte for byte.
+* text=auto eol=lf
+*.png binary
