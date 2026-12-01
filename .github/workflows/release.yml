@@ -2,9 +2,10 @@ name: Release
 
 # A version tag publishes to PyPI. PyPI must list this workflow as a trusted publisher for the
 # project (pypi.org → Publishing), with the environment "pypi": no token is stored here.
+# Only a full version does (v0.1.0): v0 is the tag the action is used by, moved at each release.
 on:
   push:
-    tags: ["v*"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
 
 permissions:
   contents: read
